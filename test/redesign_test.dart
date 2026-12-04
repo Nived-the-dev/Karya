@@ -24,7 +24,8 @@ class FailingIdeasDatabase extends KaryaDatabase {
 void main(){
   setUp(()=>SharedPreferences.setMockInitialValues({'tour_seen':true}));
   testWidgets('Progress exposes a valid numeric percentage to accessibility',(tester)async{
-    final semantics=tester.ensureSemantics();addTearDown(semantics.dispose);
+    final semantics=tester.ensureSemantics();
+    try {
     final db=KaryaDatabase.test(NativeDatabase.memory());addTearDown(db.close);
     await db.saveHabit(name:'Read',days:127);
     final container=ProviderContainer(overrides:[dbProvider.overrideWithValue(db)]);
@@ -35,6 +36,7 @@ void main(){
     expect(bar.value,0);expect(bar.semanticsValue,isNull);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());container.dispose();
+    } finally { semantics.dispose(); }
   });
   test('duplicate preserves a valid maximum-length task title',()async{
     final db=KaryaDatabase.test(NativeDatabase.memory());addTearDown(db.close);

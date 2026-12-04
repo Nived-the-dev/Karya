@@ -12,7 +12,8 @@ import 'package:karya_app/core/notifications.dart';
 void main(){
   final binding=IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('daily planning smoke flow and screen captures',(tester)async{
-    final semantics=tester.ensureSemantics();addTearDown(semantics.dispose);
+    final semantics=tester.ensureSemantics();
+    try {
     final prefs=await SharedPreferences.getInstance();await prefs.clear();await prefs.setBool('tour_seen',true);
     await Reminders.instance.initialize();
     final db=KaryaDatabase();await db.clearAll();
@@ -49,5 +50,6 @@ void main(){
     await binding.takeScreenshot('04-settings');
     expect(find.text('Export backup'),findsOneWidget);
     await tester.pumpWidget(const SizedBox());container.dispose();await db.close();
+    } finally { semantics.dispose(); }
   });
 }
