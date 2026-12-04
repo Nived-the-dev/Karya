@@ -30,11 +30,11 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen>
         return ScreenBody(
           children: [
             const Headline(
-              'IDEAS & OTHER CHAOS ✦',
-              'A home for thoughts that don’t belong anywhere else.',
+              'Ideas',
+              'A quiet place to capture a thought.',
             ),
             NeoButton(
-              label: '+ CATCH A THOUGHT',
+              label: 'New idea',
               icon: Icons.edit_note_rounded,
               onPressed: () => showIdeaEditor(context),
             ),
@@ -42,7 +42,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen>
               onChanged: (v) => setState(() => query = v),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
-                hintText: 'Find an idea...',
+                labelText: 'Search ideas',
               ),
             ),
             const SizedBox(height: 12),
@@ -127,7 +127,9 @@ Future<void> showIdeaEditor(BuildContext context, {IdeaNote? note}) =>
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      showDragHandle: true,
+      showDragHandle: false,
+      enableDrag: false,
+      isDismissible: false,
       builder: (_) => _IdeaEditor(note: note),
     );
 
@@ -143,7 +145,8 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
   late bool pinned = widget.note?.pinned ?? false;
   int? id;
   Timer? debounce;
-  bool writing = false, dirty = false;
+  bool writing = false, dirty = false, closing = false, canClose = false;
+  String status = 'Saved on this device';
   @override
   void initState() {
     super.initState();
@@ -154,13 +157,17 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
   void onChanged() {
     dirty = true;
     debounce?.cancel();
+    if (mounted) setState(() => status = 'Changes pending');
     debounce = Timer(const Duration(milliseconds: 550), save);
   }
 
-  Future<void> save() async {
-    if (writing || !dirty || input.text.trim().isEmpty) return;
+  Future<bool> save() async {
+    if (writing) return false;
+    if (!dirty) return true;
+    if (input.text.trim().isEmpty) return false;
     writing = true;
     dirty = false;
+    if (mounted) setState(() => status = 'Saving…');
     try {
       id = await ref
           .read(appProvider.notifier)
@@ -169,26 +176,37 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
           );
     } catch (e) {
       dirty = true;
-      if (mounted) toast(context, 'Could not save idea: $e');
+      if (mounted) setState(() => status = 'Not saved. Tap Done to retry.');
+      if (mounted) toast(context, 'Could not save idea. Your editor is still open.');
+      return false;
     } finally {
       writing = false;
-      if (dirty && mounted) {
+      if (dirty && mounted && !closing && status != 'Not saved. Tap Done to retry.') {
         debounce?.cancel();
         debounce = Timer(const Duration(milliseconds: 500), save);
       }
     }
+    if (mounted) setState(() => status = dirty ? 'Changes pending' : 'Saved on this device');
+    return !dirty;
   }
 
   Future<void> close() async {
+    if (closing) return;
+    closing = true;
     debounce?.cancel();
-    // Wait for an in-progress auto-save, then flush latest text before closing.
-    while (writing) {
-      await Future<void>.delayed(const Duration(milliseconds: 35));
-    }
-    if (input.text.trim().isNotEmpty) {
-      dirty = true;
-      await save();
-    }
+    while (writing) { await Future<void>.delayed(const Duration(milliseconds: 20)); }
+    if (dirty && input.text.trim().isEmpty) {
+      if (!mounted) return;
+      final discard = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Discard the empty edit?'),
+        content: const Text('The previously saved idea will be kept. Use Delete from the Ideas list to remove it.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Discard edit'))]));
+      if (discard != true) { closing = false; return; }
+    } else if (dirty && !await save()) { closing = false; return; }
+    if (!mounted) return;
+    setState(() => canClose = true);
+    await WidgetsBinding.instance.endOfFrame;
     if (mounted) Navigator.pop(context);
   }
 
@@ -203,6 +221,7 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
           .change(
             (db) => db.saveTask(
               title: title.length > 180 ? title.substring(0, 180) : title,
+              description: text, 
             ),
           );
       if (mounted) toast(context, 'Added idea as a task ✓');
@@ -220,7 +239,10 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => PopScope(
+    canPop: canClose,
+    onPopInvokedWithResult: (didPop, result) { if (!didPop) unawaited(close()); },
+    child: Padding(
     padding: EdgeInsets.fromLTRB(
       18,
       8,
@@ -236,7 +258,7 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
             children: [
               Expanded(
                 child: Text(
-                  'IDEA PAD ✦',
+                  'Idea',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
               ),
@@ -252,7 +274,7 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
               ),
             ],
           ),
-          const Text('Autosaved on this device. No account needed.'),
+          Text(status, semanticsLabel: status),
           const SizedBox(height: 12),
           TextField(
             controller: input,
@@ -261,23 +283,23 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
             maxLines: 12,
             autofocus: true,
             decoration: const InputDecoration(
-              hintText:
-                  'A random thought, a brilliant idea, or something to remember...',
+              labelText: 'Your idea',
+              hintText: 'Write a thought to keep for later',
             ),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: makeTask,
             icon: const Icon(Icons.add_task),
-            label: const Text('TURN INTO A TASK'),
+            label: const Text('Copy to a task'),
           ),
           FilledButton.icon(
             onPressed: close,
             icon: const Icon(Icons.check),
-            label: const Text('DONE'),
+            label: const Text('Done'),
           ),
         ],
       ),
     ),
-  );
+  ));
 }

@@ -8,6 +8,6 @@ void main() {
   testWidgets('app launches with home title', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: KaryaApp()));
     await tester.pumpAndSettle(const Duration(seconds: 3));
-    expect(find.text('KĀRYA ✦'), findsOneWidget);
+    expect(find.text('Kārya'), findsOneWidget);
   });
 }

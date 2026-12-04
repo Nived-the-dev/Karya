@@ -38,7 +38,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('TASK BOARD'), findsOneWidget);
+    expect(find.text('Tasks'), findsOneWidget);
     expect(find.text('Review integrals'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await db.close();

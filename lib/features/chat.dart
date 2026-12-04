@@ -37,7 +37,7 @@ class _ChatScreenState extends ConsumerState<_CommandsScreen> {
 
   Future<void> send([String? shortcut]) async {
     final raw = (shortcut ?? input.text).trim();
-    if (raw.isEmpty) return;
+    if (raw.isEmpty || sending) return;
     input.clear();
     setState(() {
       messages.add(_Message(raw, true));
@@ -58,7 +58,7 @@ class _ChatScreenState extends ConsumerState<_CommandsScreen> {
           if (scroll.hasClients)
             scroll.animateTo(
               scroll.position.maxScrollExtent,
-              duration: const Duration(milliseconds: 200),
+              duration: Duration(milliseconds: (ref.read(reduceMotionProvider).value ?? false) || MediaQuery.disableAnimationsOf(context) ? 0 : 200),
               curve: Curves.easeOut,
             );
         });
@@ -264,8 +264,8 @@ class _ChatScreenState extends ConsumerState<_CommandsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text(
-        'ASK KĀRYA  /',
-        style: TextStyle(fontWeight: FontWeight.w900),
+        'Commands',
+        style: TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
     body: SafeArea(
@@ -365,7 +365,7 @@ class _BrainHubState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('KĀRYA BRAIN DUMP ✦'),
+      title: const Text('Brain Dump'),
       actions: [
         IconButton(
           tooltip: advanced ? 'Show Brain Dump' : 'Show command tools',
@@ -403,49 +403,33 @@ class _BrainDumpState extends ConsumerState<_BrainDumpScreen> {
         ..clear()
         ..addAll(List.generate(proposed.length, (i) => i));
     });
-    if (proposed.isEmpty) toast(context, 'Write at least one idea first.');
+    if (proposed.isEmpty) toast(context, 'No usable tasks found. Check titles and dates. Use at most 180 characters per task.');
+    else toast(context, 'Review every suggestion. Invalid dates, long lines and tasks beyond the first 20 may be omitted.');
   }
 
   Future<void> confirm() async {
     if (saving || selected.isEmpty) return;
     setState(() => saving = true);
     try {
-      var count = 0;
-      final folderIds = {
-        for (final s in ref.read(appProvider).value?.subjects ?? <Subject>[])
-          s.name.toLowerCase(): s.id,
-      };
-      for (final i in selected.toList()..sort()) {
-        final t = suggestions[i];
-        int? subjectId;
-        if (t.subject != null) {
-          final name = t.subject!.toLowerCase();
-          subjectId = folderIds[name];
-          if (subjectId == null) {
-            subjectId = await ref
-                .read(appProvider.notifier)
-                .change(
-                  (db) => db.saveSubject(
-                    name: t.subject!,
-                    color: folderIds.length % palette.length,
-                    icon: 0,
-                  ),
-                );
-            folderIds[name] = subjectId!;
+      final count = await ref.read(appProvider.notifier).change((db) => db.transaction(() async {
+        final current = await db.snapshot();
+        final folderIds = {for (final s in current.subjects) s.name.toLowerCase():s.id};
+        var count = 0;
+        for (final i in selected.toList()..sort()) {
+          final t = suggestions[i]; int? subjectId;
+          if (t.subject != null) {
+            final name = t.subject!.toLowerCase(); subjectId = folderIds[name];
+            if (subjectId == null) {
+              subjectId = await db.saveSubject(name:t.subject!,color:folderIds.length % palette.length,icon:0);
+              folderIds[name] = subjectId;
+            }
           }
+          await db.saveTask(title:t.title,priority:t.priority,subjectId:subjectId,
+            dueAt:t.dueAt == null ? null : '${t.dueAt}T23:59:00');
+          count++;
         }
-        await ref
-            .read(appProvider.notifier)
-            .change(
-              (db) => db.saveTask(
-                title: t.title,
-                priority: t.priority,
-                subjectId: subjectId,
-                dueAt: t.dueAt == null ? null : '${t.dueAt}T23:59:00',
-              ),
-            );
-        count++;
-      }
+        return count;
+      }));
       if (mounted) {
         toast(context, 'Created $count task${count == 1 ? '' : 's'} ✦');
         setState(() {
@@ -461,16 +445,40 @@ class _BrainDumpState extends ConsumerState<_BrainDumpScreen> {
     }
   }
 
+  Future<void> editSuggestion(int index) async {
+    final t = suggestions[index];
+    final title = TextEditingController(text:t.title);
+    final subject = TextEditingController(text:t.subject ?? '');
+    DateTime? due = t.dueAt == null ? null : DateTime.tryParse(t.dueAt!);
+    var priority = t.priority;
+    final edited = await showDialog<TaskInput>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+      title:const Text('Edit suggestion'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:title,maxLength:180,decoration:const InputDecoration(labelText:'Task title')),
+        const SizedBox(height:12),TextField(controller:subject,maxLength:80,decoration:const InputDecoration(labelText:'Subject (optional)')),
+        const SizedBox(height:12),DropdownButtonFormField<String>(initialValue:priority,decoration:const InputDecoration(labelText:'Priority'),
+          items:[for(final p in ['low','medium','high'])DropdownMenuItem(value:p,child:Text(p))],onChanged:(v)=>priority=v ?? 'medium'),
+        TextButton(onPressed:()async{final d=await showDatePicker(context:ctx,initialDate:due ?? DateTime.now(),firstDate:DateTime(2020),lastDate:DateTime(2100));
+          if(d!=null && ctx.mounted)update(()=>due=d);},child:Text(due==null ? 'Add due date' : dayKey(due!))),
+        if(due!=null)TextButton(onPressed:()=>update(()=>due=null),child:const Text('Clear due date')),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        FilledButton(onPressed:(){if(title.text.trim().isEmpty){toast(context,'Add a task title.');return;}
+          Navigator.pop(ctx,TaskInput(title.text.trim(),due==null ? null : dayKey(due!),priority,subject.text.trim().isEmpty ? null : subject.text.trim()));},child:const Text('Apply'))])));
+    // Dispose after the closing transition has detached the dialog's fields.
+    await Future<void>.delayed(const Duration(milliseconds:300));
+    title.dispose();subject.dispose();
+    if(edited!=null && mounted)setState(()=>suggestions[index]=edited);
+  }
+
   @override
   Widget build(BuildContext context) => ScreenBody(
     children: [
       const Headline(
-        'DUMP THE CHAOS.',
-        'Write it messily. Kārya makes an editable task checklist.',
+        'Brain Dump',
+        'One thought per line. Review and edit before saving.',
       ),
       const NeoCard(
         child: Text(
-          'OFFLINE · RULE-BASED · PRIVATE\nThis is not generative AI. You always review before anything is saved.',
+          'Works offline. Suggestions use simple text rules; check dates before saving.',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
@@ -480,20 +488,21 @@ class _BrainDumpState extends ConsumerState<_BrainDumpScreen> {
         maxLines: 6,
         minLines: 4,
         decoration: const InputDecoration(
+          labelText: 'Thoughts to organise',
           hintText:
-              'Finish calculus tomorrow #math !high\nBuy a notebook\nRevise chemistry Friday...\n\nUse a new line for each task.',
+              'Finish calculus tomorrow #math !high\nBuy a notebook\nRevise chemistry next week\n\nUse a new line for each task.',
         ),
       ),
       const SizedBox(height: 10),
       NeoButton(
-        label: 'TURN INTO TASK SUGGESTIONS',
+        label: 'Review suggestions',
         icon: Icons.auto_fix_high_rounded,
-        onPressed: parse,
+        onPressed: saving ? null : parse,
       ),
       if (suggestions.isNotEmpty) ...[
         const SizedBox(height: 18),
         Text(
-          'REVIEW BEFORE SAVING',
+          'Review tasks',
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const Text(
@@ -501,7 +510,7 @@ class _BrainDumpState extends ConsumerState<_BrainDumpScreen> {
         ),
         for (var i = 0; i < suggestions.length; i++)
           NeoCard(
-            child: CheckboxListTile(
+            child: Row(children:[Expanded(child:CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(suggestions[i].title),
               subtitle: Text(
@@ -517,12 +526,10 @@ class _BrainDumpState extends ConsumerState<_BrainDumpScreen> {
               onChanged: (v) => setState(
                 () => v == true ? selected.add(i) : selected.remove(i),
               ),
-            ),
+            )),IconButton(tooltip:'Edit suggestion',onPressed:saving ? null : ()=>editSuggestion(i),icon:const Icon(Icons.edit_outlined))]),
           ),
         NeoButton(
-          label: saving
-              ? 'SAVING...'
-              : 'ADD ${selected.length} TASK${selected.length == 1 ? '' : 'S'}',
+          label: saving ? 'Saving…' : 'Add ${selected.length} tasks',
           icon: Icons.check_rounded,
           onPressed: saving || selected.isEmpty ? null : confirm,
         ),

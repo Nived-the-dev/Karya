@@ -1,267 +1,87 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/models.dart';
 import '../core/state.dart';
+import '../core/notifications.dart';
 import 'neo.dart';
 
-/// Folder selection from the Home tab. No duplicate-value dropdowns.
-final taskSubjectTarget = ValueNotifier<int?>(null);
-
+final taskSubjectTarget=ValueNotifier<int?>(null);
 class TasksScreen extends ConsumerStatefulWidget {
-  const TasksScreen({super.key, this.initialSubjectId});
+  const TasksScreen({super.key,this.initialSubjectId});
   final int? initialSubjectId;
   @override
-  ConsumerState<TasksScreen> createState() => _TasksScreenState();
+  ConsumerState<TasksScreen> createState()=>_TasksScreenState();
 }
-
-class _TasksScreenState extends ConsumerState<TasksScreen>
-    with AutomaticKeepAliveClientMixin<TasksScreen> {
+class _TasksScreenState extends ConsumerState<TasksScreen> with AutomaticKeepAliveClientMixin<TasksScreen> {
   @override
-  bool get wantKeepAlive => true;
-  String filter = 'All', sort = 'Due', query = '';
-  int? subjectId;
+  bool get wantKeepAlive=>true;
+  String filter='Open',sort='Due',query=''; int? subjectId;
   @override
-  void initState() {
-    super.initState();
-    subjectId = widget.initialSubjectId ?? taskSubjectTarget.value;
-    taskSubjectTarget.addListener(_onSubjectChange);
-  }
-
-  void _onSubjectChange() {
-    if (mounted) setState(() => subjectId = taskSubjectTarget.value);
-  }
-
+  void initState(){super.initState();subjectId=widget.initialSubjectId ?? taskSubjectTarget.value;taskSubjectTarget.addListener(subjectChanged);}
+  void subjectChanged(){if(mounted)setState(()=>subjectId=taskSubjectTarget.value);}
   @override
-  void dispose() {
-    taskSubjectTarget.removeListener(_onSubjectChange);
-    super.dispose();
-  }
-
+  void didUpdateWidget(covariant TasksScreen oldWidget){super.didUpdateWidget(oldWidget);if(oldWidget.initialSubjectId!=widget.initialSubjectId)subjectId=widget.initialSubjectId;}
   @override
-  void didUpdateWidget(covariant TasksScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.initialSubjectId != oldWidget.initialSubjectId)
-      subjectId = widget.initialSubjectId;
-  }
-
+  void dispose(){taskSubjectTarget.removeListener(subjectChanged);super.dispose();}
   @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final a = ref.watch(appProvider);
-    return a.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e')),
-      data: (data) {
-        var tasks = data.tasks
-            .where(
-              (t) =>
-                  t.title.toLowerCase().contains(query.toLowerCase()) ||
-                  t.description.toLowerCase().contains(query.toLowerCase()),
-            )
-            .where((t) => subjectId == null || t.subjectId == subjectId)
-            .where(
-              (t) => switch (filter) {
-                'Today' => !t.completed && t.dueDay == dayKey(DateTime.now()),
-                'Upcoming' =>
-                  !t.completed &&
-                      t.dueDay != null &&
-                      t.dueDay!.compareTo(dayKey(DateTime.now())) > 0,
-                'Overdue' => t.overdue,
-                'Completed' => t.completed,
-                _ => true,
-              },
-            )
-            .toList();
-        if (sort == 'Priority')
-          tasks.sort(
-            (a, b) => ({'high': 0, 'medium': 1, 'low': 2}[a.priority]!)
-                .compareTo({'high': 0, 'medium': 1, 'low': 2}[b.priority]!),
-          );
-        if (sort == 'Newest') tasks.sort((a, b) => b.id.compareTo(a.id));
-        return ScreenBody(
-          children: [
-            Headline('TASK BOARD', 'Your homework, without the chaos.'),
-            TextField(
-              onChanged: (s) => setState(() => query = s),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Search tasks...',
-              ),
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 7,
-              runSpacing: 0,
-              children: ['All', 'Today', 'Upcoming', 'Overdue', 'Completed']
-                  .map(
-                    (f) => ChoiceChip(
-                      label: Text(f),
-                      selected: filter == f,
-                      onSelected: (_) => setState(() => filter = f),
-                    ),
-                  )
-                  .toList(),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: PopupMenuButton<int?>(
-                    tooltip: 'Filter subjects',
-                    onSelected: (v) => setState(() => subjectId = v),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem<int?>(
-                        value: null,
-                        child: Text('All subjects'),
-                      ),
-                      ...data.subjects.map(
-                        (s) => PopupMenuItem<int?>(
-                          value: s.id,
-                          child: Text(s.name),
-                        ),
-                      ),
-                    ],
-                    child: InputDecorator(
-                      decoration: const InputDecoration(labelText: 'Subject'),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              subjectId == null
-                                  ? 'All subjects'
-                                  : data.subjects
-                                            .where((s) => s.id == subjectId)
-                                            .map((s) => s.name)
-                                            .firstOrNull ??
-                                        'All subjects',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const Icon(Icons.arrow_drop_down),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                PopupMenuButton<String>(
-                  tooltip: 'Sort tasks',
-                  onSelected: (v) => setState(() => sort = v),
-                  itemBuilder: (_) => ['Due', 'Priority', 'Newest']
-                      .map((v) => PopupMenuItem(value: v, child: Text(v)))
-                      .toList(),
-                  child: Chip(
-                    label: Text(sort),
-                    avatar: const Icon(Icons.sort, size: 17),
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: NeoButton(
-                    label: '+ ADD TASK',
-                    icon: Icons.add,
-                    onPressed: () => showTaskEditor(context, ref),
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: NeoButton(
-                    label: 'SUBJECTS',
-                    icon: Icons.folder_copy_outlined,
-                    color: themeColor(context, 3),
-                    onPressed: () => showSubjects(context, ref, data),
-                  ),
-                ),
-              ],
-            ),
-            if (tasks.isEmpty)
-              const EmptyState(
-                'No matching tasks.',
-                'Try a different filter or create a task.',
-              ),
-            ...tasks.map(
-              (t) => NeoCard(
-                onTap: () => showTaskDetails(context, ref, t),
-                child: Row(
-                  children: [
-                    Checkbox(
-                      value: t.completed,
-                      onChanged: (v) async {
-                        await ref
-                            .read(appProvider.notifier)
-                            .change((db) => db.setTaskDone(t.id, v ?? false));
-                        if (ref.read(hapticsProvider).value ?? true)
-                          HapticFeedback.lightImpact();
-                      },
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t.title,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                              decoration: t.completed
-                                  ? TextDecoration.lineThrough
-                                  : null,
-                            ),
-                          ),
-                          if (t.description.isNotEmpty)
-                            Text(
-                              t.description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              if (t.dueDay != null)
-                                Text(
-                                  t.dueDay!,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              Text(
-                                t.priority.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w900,
-                                  color: t.priority == 'high'
-                                      ? Colors.red
-                                      : null,
-                                ),
-                              ),
-                              if (t.subtasks.isNotEmpty)
-                                Text(
-                                  '${t.subtasks.where((s) => s.done).length}/${t.subtasks.length} steps',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Edit',
-                      onPressed: () => showTaskEditor(context, ref, task: t),
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+  Widget build(BuildContext context){super.build(context);return ref.watch(appProvider).when(
+    loading:()=>const Center(child:CircularProgressIndicator()),
+    error:(_,__)=>Center(child:TextButton(onPressed:()=>ref.invalidate(appProvider),child:const Text('Could not load tasks. Retry'))),
+    data:(data){
+      final tasks=data.tasks.where((t)=>(t.title.toLowerCase().contains(query.toLowerCase()) || t.description.toLowerCase().contains(query.toLowerCase())) &&
+        (subjectId==null || subjectId==t.subjectId) && switch(filter){
+          'Today'=>!t.completed && t.dueDay==dayKey(DateTime.now()),
+          'Overdue'=>t.overdue,'Completed'=>t.completed,'All'=>true,_=>!t.completed}).toList();
+      if(sort=='Priority')tasks.sort((a,b)=>({'high':0,'medium':1,'low':2}[a.priority]!).compareTo({'high':0,'medium':1,'low':2}[b.priority]!));
+      if(sort=='Newest')tasks.sort((a,b)=>b.id.compareTo(a.id));
+      return ScreenBody(children:[
+        const Headline('Tasks','A clear place for everything you need to do.'),
+        TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(labelText:'Search tasks',prefixIcon:Icon(Icons.search))),
+        const SizedBox(height:16),
+        Row(children:[Expanded(child:DropdownButtonFormField<String>(initialValue:filter,
+          decoration:const InputDecoration(labelText:'Show'),items:[for(final f in ['Open','Today','Overdue','Completed','All']) DropdownMenuItem(value:f,child:Text(f))],
+          onChanged:(v)=>setState(()=>filter=v ?? 'Open'))),const SizedBox(width:12),
+          PopupMenuButton<String>(tooltip:'Sort and filter',onSelected:(v){
+            if(v=='Subjects'){showSubjects(context,ref,data);return;}
+            if(v=='Clear subject'){setState(()=>subjectId=null);return;}
+            if(v.startsWith('subject:')){setState(()=>subjectId=int.parse(v.substring(8)));return;}
+            setState(()=>sort=v);
+          },itemBuilder:(_)=>[
+            for(final s in ['Due','Priority','Newest'])CheckedPopupMenuItem(value:s,checked:sort==s,child:Text('Sort: $s')),
+            const PopupMenuDivider(),const PopupMenuItem(value:'Clear subject',child:Text('All subjects')),
+            for(final s in data.subjects)PopupMenuItem(value:'subject:${s.id}',child:Text(s.name)),
+            const PopupMenuDivider(),const PopupMenuItem(value:'Subjects',child:Text('Manage subjects'))
+          ],icon:const Icon(Icons.tune))]),
+        if(subjectId!=null) Align(alignment:Alignment.centerLeft,child:InputChip(
+          label:Text(data.subjects.where((s)=>s.id==subjectId).firstOrNull?.name ?? 'Subject'),onDeleted:()=>setState(()=>subjectId=null))),
+        const SizedBox(height:16),NeoButton(label:'Add task',icon:Icons.add,onPressed:(){taskSubjectTarget.value=subjectId;showTaskEditor(context,ref);}),
+        if(tasks.isEmpty)const EmptyState('No matching tasks','Try another filter or add a task.'),
+        for(final task in tasks)TaskRow(task:task),
+      ]);
+    });}
+}
+class TaskRow extends ConsumerStatefulWidget {
+  const TaskRow({super.key,required this.task}); final Task task;
+  @override
+  ConsumerState<TaskRow> createState()=>_TaskRowState();
+}
+class _TaskRowState extends ConsumerState<TaskRow>{
+  bool busy=false;
+  @override
+  Widget build(BuildContext context){final t=widget.task;final c=Theme.of(context).colorScheme;
+    final subject=ref.watch(appProvider).value?.subjects.where((s)=>s.id==t.subjectId).firstOrNull?.name;
+    final metadata=[if(subject!=null)subject,if(t.dueDay!=null) t.overdue ? 'Overdue · ${t.dueDay}' : t.dueDay!,
+      if(t.priority=='high')'High priority',if(t.subtasks.isNotEmpty)'${t.subtasks.where((s)=>s.done).length}/${t.subtasks.length} steps'].join(' · ');
+    return Padding(padding:const EdgeInsets.only(bottom:2),child:Material(color:c.surface,borderRadius:BorderRadius.circular(12),
+      child:ListTile(contentPadding:const EdgeInsets.fromLTRB(4,6,12,6),
+        leading:Checkbox(semanticLabel:'Complete ${t.title}',value:t.completed,onChanged:busy ? null : (v)async{
+          setState(()=>busy=true);try{await ref.read(appProvider.notifier).change((db)=>db.setTaskDone(t.id,v ?? false));}
+          catch(_){if(context.mounted)toast(context,'Could not update task. Try again.');}finally{if(mounted)setState(()=>busy=false);}}),
+        title:Text(t.title,style:TextStyle(fontWeight:FontWeight.w500,decoration:t.completed ? TextDecoration.lineThrough : null)),
+        subtitle:metadata.isEmpty ? null : Text(metadata,style:TextStyle(color:t.overdue ? c.error : c.onSurfaceVariant,fontSize:12)),
+        trailing:const Icon(Icons.chevron_right,size:18),onTap:()=>showTaskDetails(context,ref,t))));
   }
 }
 
@@ -351,7 +171,7 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.task == null ? 'NEW TASK ✦' : 'EDIT TASK',
+              widget.task == null ? 'New task' : 'Edit task',
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 13),
@@ -369,7 +189,7 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
               onPressed: () => setState(() => more = !more),
               icon: Icon(more ? Icons.expand_less : Icons.tune_rounded),
               label: Text(
-                more ? 'FEWER OPTIONS' : 'ADD SUBJECT, DATE & PRIORITY',
+                more ? 'Fewer details' : 'Add details',
               ),
             ),
             if (more) ...[
@@ -381,17 +201,17 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
                 ),
               ),
               const SizedBox(height: 12),
-              PopupMenuButton<int?>(
+              PopupMenuButton<int>(
                 tooltip: 'Choose a subject',
-                onSelected: (v) => setState(() => subjectId = v),
+                onSelected: (v) => setState(() => subjectId = v < 0 ? null : v),
                 itemBuilder: (_) => [
-                  const PopupMenuItem<int?>(
-                    value: null,
+                  const PopupMenuItem<int>(
+                    value: -1,
                     child: Text('No subject'),
                   ),
                   ...subjects.map(
                     (s) =>
-                        PopupMenuItem<int?>(value: s.id, child: Text(s.name)),
+                        PopupMenuItem<int>(value: s.id, child: Text(s.name)),
                   ),
                 ],
                 child: InputDecorator(
@@ -483,6 +303,23 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
                             (automatic
                                 ? due!.subtract(const Duration(hours: 1))
                                 : null);
+                        if (chosenReminder != null && !chosenReminder.isAfter(DateTime.now())) {
+                          if (mounted) toast(context, 'Choose a future reminder. The default is one hour before the due time.');
+                          return;
+                        }
+                        if (chosenReminder != null && !await Reminders.instance.enabled()) {
+                          if (!mounted) return;
+                          final enable = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+                            title: const Text('Enable reminders?'),
+                            content: const Text('Android may deliver reminders a little later than the chosen time.'),
+                            actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep reminder off')),
+                              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enable'))]));
+                          if (enable == true) {
+                            final allowed = await Reminders.instance.requestPermission();
+                            if (!allowed) { if (mounted) toast(context, 'Allow notifications in Android settings, then try again.'); return; }
+                            await prefs.setBool('notifications', true);
+                          } else { if (mounted) toast(context, 'Task saved without notification delivery. Enable reminders in Settings later.'); }
+                        }
                         await ref
                             .read(appProvider.notifier)
                             .change(
@@ -507,7 +344,7 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
                         if (mounted) setState(() => busy = false);
                       }
                     },
-              child: Text(busy ? 'Saving...' : 'SAVE TASK'),
+              child: Text(busy ? 'Saving...' : 'Save task'),
             ),
           ],
         ),
@@ -579,7 +416,7 @@ Future<void> showTaskDetails(
                 const SizedBox(height: 18),
                 const Text(
                   'SUBTASKS',
-                  style: TextStyle(fontWeight: FontWeight.w900),
+                  style: TextStyle(fontWeight: FontWeight.w600),
                 ),
                 for (final step in current.subtasks)
                   CheckboxListTile(
@@ -767,7 +604,7 @@ Future<void> showSubjectEditor(
                       onPressed: () => setLocal(() => color = i),
                       icon: Icon(
                         color == i ? Icons.check : Icons.circle,
-                        color: Colors.black,
+                        color: null,
                       ),
                     ),
                 ],

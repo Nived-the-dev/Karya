@@ -25,7 +25,13 @@ class AppController extends AsyncNotifier<AppData> {
     return data;
   }
 
-  Future<T> change<T>(Future<T> Function(KaryaDatabase) operation) async {
+  Future<void> _writes = Future.value();
+  Future<T> change<T>(Future<T> Function(KaryaDatabase) operation) {
+    final next = _writes.then((_) => _change(operation));
+    _writes = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
+  Future<T> _change<T>(Future<T> Function(KaryaDatabase) operation) async {
     final db = ref.read(dbProvider);
     final result = await operation(db);
     final fresh = await db.snapshot();
@@ -39,7 +45,10 @@ class AppController extends AsyncNotifier<AppData> {
   }
 
   Future<void> refresh() async {
-    state = AsyncData(await ref.read(dbProvider).snapshot());
+    await _writes;
+    final data = await ref.read(dbProvider).snapshot();
+    state = AsyncData(data);
+    try { await Reminders.instance.sync(data); } catch (_) { /* Reminder banner shows failure. */ }
   }
 }
 
@@ -52,7 +61,7 @@ class KaryaThemeController extends AsyncNotifier<String> {
   Future<String> build() async =>
       (await SharedPreferences.getInstance()).getString('theme') ?? 'system';
   Future<void> setTheme(String mode) async {
-    (await SharedPreferences.getInstance()).setString('theme', mode);
+    await (await SharedPreferences.getInstance()).setString('theme', mode);
     state = AsyncData(mode);
   }
 }
