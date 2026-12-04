@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'database.dart';
@@ -17,11 +18,7 @@ class AppController extends AsyncNotifier<AppData> {
   @override
   Future<AppData> build() async {
     final data = await ref.read(dbProvider).snapshot();
-    try {
-      await Reminders.instance.sync(data);
-    } catch (_) {
-      /* allow app startup without notifications */
-    }
+    unawaited(Reminders.instance.sync(data).catchError((Object _) {}));
     return data;
   }
 
@@ -36,11 +33,7 @@ class AppController extends AsyncNotifier<AppData> {
     final result = await operation(db);
     final fresh = await db.snapshot();
     state = AsyncData(fresh);
-    try {
-      await Reminders.instance.sync(fresh);
-    } catch (_) {
-      /* data writes must succeed even when reminders are blocked */
-    }
+    unawaited(Reminders.instance.sync(fresh).catchError((Object _) {}));
     return result;
   }
 
@@ -48,7 +41,7 @@ class AppController extends AsyncNotifier<AppData> {
     await _writes;
     final data = await ref.read(dbProvider).snapshot();
     state = AsyncData(data);
-    try { await Reminders.instance.sync(data); } catch (_) { /* Reminder banner shows failure. */ }
+    unawaited(Reminders.instance.sync(data).catchError((Object _) {}));
   }
 }
 

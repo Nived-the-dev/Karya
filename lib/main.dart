@@ -8,10 +8,6 @@ import 'core/appearance.dart';
 import 'core/state.dart';
 import 'core/notifications.dart';
 import 'features/screens.dart';
-import 'features/ideas.dart';
-import 'features/tour.dart';
-import 'features/tasks.dart';
-import 'features/habits.dart';
 import 'features/neo.dart';
 
 Future<void> main() async {

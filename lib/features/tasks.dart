@@ -235,7 +235,8 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
                 ),
               ),
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text('Priority: '),
                   for (final p in ['low', 'medium', 'high'])
