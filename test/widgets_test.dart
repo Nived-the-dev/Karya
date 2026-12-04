@@ -6,8 +6,10 @@ import 'package:karya_app/features/tasks.dart';
 import 'package:karya_app/core/database.dart';
 import 'package:karya_app/core/state.dart';
 import 'package:drift/native.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('neo-brutalist task button responds to a tap', (tester) async {
     var presses = 0;
     await tester.pumpWidget(
@@ -38,7 +40,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('TASK BOARD'), findsOneWidget);
+    expect(find.text('Tasks'), findsOneWidget);
     expect(find.text('Review integrals'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await db.close();

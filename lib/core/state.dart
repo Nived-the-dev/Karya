@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'database.dart';
@@ -17,29 +18,30 @@ class AppController extends AsyncNotifier<AppData> {
   @override
   Future<AppData> build() async {
     final data = await ref.read(dbProvider).snapshot();
-    try {
-      await Reminders.instance.sync(data);
-    } catch (_) {
-      /* allow app startup without notifications */
-    }
+    unawaited(Reminders.instance.sync(data).catchError((Object _) {}));
     return data;
   }
 
-  Future<T> change<T>(Future<T> Function(KaryaDatabase) operation) async {
+  Future<void> _writes = Future.value();
+  Future<T> change<T>(Future<T> Function(KaryaDatabase) operation) {
+    final next = _writes.then((_) => _change(operation));
+    _writes = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
+  Future<T> _change<T>(Future<T> Function(KaryaDatabase) operation) async {
     final db = ref.read(dbProvider);
     final result = await operation(db);
     final fresh = await db.snapshot();
     state = AsyncData(fresh);
-    try {
-      await Reminders.instance.sync(fresh);
-    } catch (_) {
-      /* data writes must succeed even when reminders are blocked */
-    }
+    unawaited(Reminders.instance.sync(fresh).catchError((Object _) {}));
     return result;
   }
 
   Future<void> refresh() async {
-    state = AsyncData(await ref.read(dbProvider).snapshot());
+    await _writes;
+    final data = await ref.read(dbProvider).snapshot();
+    state = AsyncData(data);
+    unawaited(Reminders.instance.sync(data).catchError((Object _) {}));
   }
 }
 
@@ -52,7 +54,7 @@ class KaryaThemeController extends AsyncNotifier<String> {
   Future<String> build() async =>
       (await SharedPreferences.getInstance()).getString('theme') ?? 'system';
   Future<void> setTheme(String mode) async {
-    (await SharedPreferences.getInstance()).setString('theme', mode);
+    await (await SharedPreferences.getInstance()).setString('theme', mode);
     state = AsyncData(mode);
   }
 }

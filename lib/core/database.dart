@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
@@ -242,7 +243,7 @@ class KaryaDatabase extends GeneratedDatabase {
   Future<int> duplicateTask(Task task) async {
     return transaction(() async {
       final newId = await saveTask(
-        title: '${task.title} (copy)',
+        title: '${task.title.substring(0, task.title.length > 173 ? 173 : task.title.length)} (copy)',
         description: task.description,
         subjectId: task.subjectId,
         priority: task.priority,
@@ -391,6 +392,58 @@ class KaryaDatabase extends GeneratedDatabase {
 
   Future<void> deleteIdea(int id) =>
       customStatement('DELETE FROM ideas WHERE id=?', [id]);
+  static const backupTables = ['subjects','tasks','subtasks','habits','habit_schedules','habit_logs','habit_status','ideas'];
+  Future<String> exportBackup() => transaction(() async {
+    final tables = <String, Object>{};
+    for (final table in backupTables) {
+      tables[table] = (await customSelect('SELECT * FROM $table').get()).map((r) => r.data).toList();
+    }
+    return jsonEncode({'format':'karya-backup','version':1,'createdAt':DateTime.now().toIso8601String(),'tables':tables});
+  });
+
+  Future<void> restoreBackup(String source) async {
+    if (utf8.encode(source).length > 10 * 1024 * 1024) throw const FormatException('Backup exceeds 10 MB.');
+    final decoded = jsonDecode(source);
+    if (decoded is! Map || decoded['format'] != 'karya-backup' || decoded['version'] != 1 || decoded['tables'] is! Map) {
+      throw const FormatException('Choose a supported Kārya backup.');
+    }
+    final tables = decoded['tables'] as Map;
+    if (tables.length != backupTables.length || !backupTables.every(tables.containsKey)) throw const FormatException('Backup is incomplete.');
+    final columns = <String,List<String>>{};
+    for (final table in backupTables) {
+      final info = await customSelect('PRAGMA table_info($table)').get();
+      columns[table] = info.map((r) => r.read<String>('name')).toList();
+      final rows = tables[table];
+      if (rows is! List || rows.length > 100000) throw const FormatException('Invalid backup records.');
+      for (final row in rows) {
+        if (row is! Map || row.length != columns[table]!.length || !columns[table]!.every(row.containsKey)) throw const FormatException('Invalid backup columns.');
+        for (final column in columns[table]!) {
+          final value = row[column];
+          final type = info.firstWhere((r) => r.read<String>('name') == column).read<String>('type');
+          if (value != null && ((type == 'INTEGER' && value is! int) || (type == 'TEXT' && value is! String))) throw const FormatException('Invalid backup value.');
+          if (value is String && (column.endsWith('_at') || column.endsWith('_day') || column == 'day')) {
+            if (value.length < 10 || DateTime.tryParse(value) == null || dayKey(DateTime.parse(value)) != value.substring(0,10)) throw const FormatException('Invalid backup date.');
+          }
+        }
+        for (final field in ['color','icon']) {
+          if (row.containsKey(field) && (row[field] is! int || (row[field] as int) < 0 || (row[field] as int) > 1000)) throw const FormatException('Invalid appearance value.');
+        }
+        if (table == 'tasks' && (row['title'] is! String || (row['title'] as String).trim().isEmpty || (row['title'] as String).length > 180)) throw const FormatException('Invalid task title.');
+        if (table == 'ideas' && (row['text'] is! String || (row['text'] as String).trim().isEmpty || (row['text'] as String).length > 10000)) throw const FormatException('Invalid idea.');
+        if (table == 'habits' && row['reminder'] != null && !RegExp(r'^(?:[01]\d|2[0-3]):[0-5]\d$').hasMatch(row['reminder'] as String)) throw const FormatException('Invalid habit reminder.');
+      }
+    }
+    await transaction(() async {
+      await clearAll();
+      for (final table in backupTables) {
+        final names = columns[table]!;
+        for (final row in tables[table] as List) {
+          await customStatement('INSERT INTO $table (${names.join(',')}) VALUES (${List.filled(names.length,'?').join(',')})',names.map((name) => (row as Map)[name]).toList());
+        }
+      }
+    });
+  }
+
   Future<void> clearAll() async {
     await transaction(() async {
       await customStatement('DELETE FROM habit_logs');

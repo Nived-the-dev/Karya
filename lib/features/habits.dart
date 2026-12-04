@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,217 +9,51 @@ import 'neo.dart';
 class HabitsScreen extends ConsumerStatefulWidget {
   const HabitsScreen({super.key});
   @override
-  ConsumerState<HabitsScreen> createState() => _HabitsScreenState();
+  ConsumerState<HabitsScreen> createState()=>_HabitsScreenState();
 }
-
-class _HabitsScreenState extends ConsumerState<HabitsScreen>
-    with AutomaticKeepAliveClientMixin<HabitsScreen> {
+class _HabitsScreenState extends ConsumerState<HabitsScreen> with AutomaticKeepAliveClientMixin<HabitsScreen>{
   @override
-  bool get wantKeepAlive => true;
-  DateTime selected = dayOnly(DateTime.now());
-  bool showArchived = false;
+  bool get wantKeepAlive=>true;
+  DateTime? chosen; bool archived=false;
   @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final a = ref.watch(appProvider);
-    return a.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e')),
-      data: (data) {
-        final scheduled = data.habits
-            .where((h) => h.scheduledOn(selected))
-            .toList();
-        final completed = scheduled.where((h) => h.doneOn(selected)).length;
-        final others = data.habits
-            .where(
-              (h) => showArchived
-                  ? h.archived
-                  : !h.archived && !h.scheduledOn(selected),
-            )
-            .toList();
-        return ScreenBody(
-          children: [
-            Headline('HABIT LAB ✦', 'Consistency, your way.'),
-            NeoCard(
-              color: themeColor(context, 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    DateFormat('EEEE, d MMMM').format(selected).toUpperCase(),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w900,
-                      color: Colors.black,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '$completed / ${scheduled.length} habits done',
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 24,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: scheduled.isEmpty ? 0 : completed / scheduled.length,
-                    minHeight: 10,
-                    backgroundColor: Colors.white,
-                    color: const Color(0xFF111111),
-                  ),
-                ],
-              ),
-            ),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: 'Previous day',
-                  onPressed: () => setState(
-                    () => selected = DateTime(
-                      selected.year,
-                      selected.month,
-                      selected.day - 1,
-                    ),
-                  ),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: TextButton(
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        initialDate: selected,
-                        firstDate: DateTime(2020),
-                        lastDate: dayOnly(DateTime.now()),
-                      );
-                      if (d != null) setState(() => selected = d);
-                    },
-                    child: Text(DateFormat('d MMM yyyy').format(selected)),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Next day',
-                  onPressed:
-                      !dayOnly(selected).isBefore(dayOnly(DateTime.now()))
-                      ? null
-                      : () => setState(
-                          () => selected = DateTime(
-                            selected.year,
-                            selected.month,
-                            selected.day + 1,
-                          ),
-                        ),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
-            ),
-            NeoButton(
-              label: '+ CREATE A HABIT',
-              icon: Icons.add,
-              onPressed: () => showHabitEditor(context, ref),
-            ),
-            const SizedBox(height: 10),
-            if (scheduled.isEmpty)
-              const EmptyState(
-                'A fresh page.',
-                'No habits were scheduled for this day.',
-                icon: Icons.spa_outlined,
-              ),
-            ...scheduled.map(
-              (h) => NeoCard(
-                color: themeColor(context, h.color),
-                child: Row(
-                  children: [
-                    Icon(iconFor(h.icon), color: Colors.black),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            h.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: Colors.black,
-                            ),
-                          ),
-                          if (h.description.isNotEmpty)
-                            Text(
-                              h.description,
-                              style: const TextStyle(color: Colors.black),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Checkbox(
-                      activeColor: Colors.black,
-                      checkColor: Colors.white,
-                      value: h.doneOn(selected),
-                      onChanged: (v) async {
-                        try {
-                          await ref
-                              .read(appProvider.notifier)
-                              .change(
-                                (db) =>
-                                    db.setHabitDone(h, selected, v ?? false),
-                              );
-                          if (ref.read(hapticsProvider).value ?? true)
-                            HapticFeedback.lightImpact();
-                        } catch (e) {
-                          if (context.mounted)
-                            toast(context, 'Could not save: $e');
-                        }
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Edit habit',
-                      onPressed: () => showHabitEditor(context, ref, habit: h),
-                      icon: const Icon(
-                        Icons.edit_outlined,
-                        color: Colors.black,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    showArchived ? 'ARCHIVED HABITS' : 'OTHER HABITS',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => showArchived = !showArchived),
-                  child: Text(showArchived ? 'Active' : 'Archived'),
-                ),
-              ],
-            ),
-            ...others.map(
-              (h) => NeoCard(
-                onTap: () => showHabitEditor(context, ref, habit: h),
-                child: Row(
-                  children: [
-                    Icon(iconFor(h.icon)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        h.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    Text(showArchived ? 'Archived' : 'Not today'),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+  Widget build(BuildContext context){super.build(context);final selected=chosen ?? dayOnly(DateTime.now());
+    return ref.watch(appProvider).when(loading:()=>const Center(child:CircularProgressIndicator()),
+      error:(_,__)=>Center(child:TextButton(onPressed:()=>ref.invalidate(appProvider),child:const Text('Could not load habits. Retry'))),
+      data:(data){final scheduled=data.habits.where((h)=>h.scheduledOn(selected)).toList();
+        final others=data.habits.where((h)=>archived ? h.archived : !h.archived && !h.scheduledOn(selected)).toList();
+        final completed=scheduled.where((h)=>h.doneOn(selected)).length;
+        return ScreenBody(children:[const Headline('Habits','Small steps, at your own pace.'),
+          Row(children:[Expanded(child:TextButton.icon(icon:const Icon(Icons.calendar_today_outlined,size:18),
+            label:Text(DateFormat('EEE, d MMM').format(selected)),onPressed:()async{
+              final d=await showDatePicker(context:context,initialDate:selected,firstDate:DateTime(2020),lastDate:dayOnly(DateTime.now()));
+              if(d!=null && mounted)setState(()=>chosen=d); })),
+            if(chosen!=null)TextButton(onPressed:()=>setState(()=>chosen=null),child:const Text('Today'))]),
+          const SizedBox(height:12),NeoButton(label:'Add habit',icon:Icons.add,onPressed:()=>showHabitEditor(context,ref)),
+          SectionHeading('$completed of ${scheduled.length} complete'),
+          if(scheduled.isEmpty)const EmptyState('No habits scheduled','Choose another date or create a habit.',icon:Icons.repeat),
+          for(final h in scheduled)HabitRow(habit:h,day:selected),
+          ExpansionTile(tilePadding:EdgeInsets.zero,title:Text(archived ? 'Archived habits' : 'Other habits'),
+            children:[for(final h in others)ListTile(title:Text(h.name),subtitle:Text(h.archived ? 'Archived' : 'Not scheduled on this date'),
+              trailing:const Icon(Icons.chevron_right),onTap:()=>showHabitEditor(context,ref,habit:h)),
+              TextButton(onPressed:()=>setState(()=>archived=!archived),child:Text(archived ? 'Show active habits' : 'Show archived habits'))]),
+        ]);
+      });}
+}
+class HabitRow extends ConsumerStatefulWidget{
+  const HabitRow({super.key,required this.habit,required this.day});final Habit habit;final DateTime day;
+  @override
+  ConsumerState<HabitRow> createState()=>_HabitRowState();
+}
+class _HabitRowState extends ConsumerState<HabitRow>{bool busy=false;
+  @override
+  Widget build(BuildContext context){final h=widget.habit;
+    return Padding(padding:const EdgeInsets.only(bottom:2),child:Material(color:Theme.of(context).colorScheme.surface,
+      borderRadius:BorderRadius.circular(12),child:ListTile(
+        leading:Checkbox(semanticLabel:'Complete ${h.name}',value:h.doneOn(widget.day),onChanged:busy ? null : (v)async{
+          setState(()=>busy=true);try{await ref.read(appProvider.notifier).change((db)=>db.setHabitDone(h,widget.day,v ?? false));}
+          catch(_){if(context.mounted)toast(context,'Could not update habit. Try again.');}finally{if(mounted)setState(()=>busy=false);}}),
+        title:Text(h.name),subtitle:h.description.isEmpty ? null : Text(h.description,maxLines:2,overflow:TextOverflow.ellipsis),
+        trailing:IconButton(tooltip:'Edit ${h.name}',icon:const Icon(Icons.more_horiz),onPressed:()=>showHabitEditor(context,ref,habit:h)))));
   }
 }
 
@@ -296,7 +129,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.habit == null ? 'NEW HABIT ✦' : 'EDIT HABIT',
+              widget.habit == null ? 'New habit' : 'Edit habit',
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 12),
@@ -313,15 +146,16 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
             ),
             const SizedBox(height: 14),
             const Text(
-              'REPEAT ON',
-              style: TextStyle(fontWeight: FontWeight.w900),
+              'Repeat on',
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
             Wrap(
               spacing: 7,
               children: [
                 for (var i = 0; i < 7; i++)
                   FilterChip(
-                    label: Text(['M', 'T', 'W', 'T', 'F', 'S', 'S'][i]),
+                    label: Text(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]),
+                    tooltip: ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i],
                     selected: (days & (1 << i)) != 0,
                     onSelected: (v) => setState(
                       () => days = v ? days | (1 << i) : days & ~(1 << i),
@@ -331,25 +165,26 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
             ),
             const SizedBox(height: 14),
             const Text(
-              'PICK A COLOR',
-              style: TextStyle(fontWeight: FontWeight.w900),
+              'Color',
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
             Wrap(
               children: [
                 for (var i = 0; i < palette.length; i++)
                   IconButton(
-                    style: IconButton.styleFrom(backgroundColor: colorFor(i)),
+                    tooltip: ['Yellow','Pink','Green','Purple','Blue'][i],
+                    style: IconButton.styleFrom(backgroundColor: colorFor(i), foregroundColor: Colors.black),
                     onPressed: () => setState(() => color = i),
                     icon: Icon(
                       color == i ? Icons.check : Icons.circle,
-                      color: Colors.black,
+                      color: null,
                     ),
                   ),
               ],
             ),
             const Text(
-              'PICK AN ICON',
-              style: TextStyle(fontWeight: FontWeight.w900),
+              'Icon',
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
             Wrap(
               children: [
@@ -357,7 +192,9 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
                   IconButton(
                     style: IconButton.styleFrom(
                       backgroundColor: icon == i ? colorFor(3) : null,
+                      foregroundColor: icon == i ? Colors.black : null,
                     ),
+                    tooltip: ['Book','Code','Science','Art','Mindfulness','Star','Energy','Nature'][i],
                     icon: Icon(iconFor(i)),
                     onPressed: () => setState(() => icon = i),
                   ),
@@ -383,6 +220,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
               },
             ),
             FilledButton(
+              // Saving the routine is independent of Android permission.
               onPressed: saving
                   ? null
                   : () async {
@@ -418,7 +256,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
                         if (mounted) setState(() => saving = false);
                       }
                     },
-              child: const Text('SAVE HABIT'),
+              child: const Text('Save habit'),
             ),
             if (widget.habit != null) ...[
               const SizedBox(height: 6),
@@ -446,7 +284,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
                   if (context.mounted) Navigator.pop(context);
                 },
                 icon: const Icon(Icons.delete_outline),
-                label: const Text('DELETE HABIT'),
+                label: const Text('Delete habit'),
               ),
             ],
           ],
