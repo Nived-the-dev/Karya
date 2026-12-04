@@ -13,6 +13,7 @@ import 'package:karya_app/core/state.dart';
 import 'package:karya_app/core/appearance.dart';
 import 'package:karya_app/features/home.dart';
 import 'package:karya_app/features/ideas.dart';
+import 'package:karya_app/features/progress.dart';
 
 class FailingIdeasDatabase extends KaryaDatabase {
   FailingIdeasDatabase():super.test(NativeDatabase.memory());
@@ -22,6 +23,19 @@ class FailingIdeasDatabase extends KaryaDatabase {
 
 void main(){
   setUp(()=>SharedPreferences.setMockInitialValues({'tour_seen':true}));
+  testWidgets('Progress exposes a valid numeric percentage to accessibility',(tester)async{
+    final semantics=tester.ensureSemantics();addTearDown(semantics.dispose);
+    final db=KaryaDatabase.test(NativeDatabase.memory());addTearDown(db.close);
+    await db.saveHabit(name:'Read',days:127);
+    final container=ProviderContainer(overrides:[dbProvider.overrideWithValue(db)]);
+    await tester.runAsync(()=>container.read(appProvider.future));
+    await tester.pumpWidget(UncontrolledProviderScope(container:container,child:const MaterialApp(home:Scaffold(body:ProgressScreen()))));
+    await tester.pumpAndSettle();
+    final bar=tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+    expect(bar.value,0);expect(bar.semanticsValue,isNull);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());container.dispose();
+  });
   test('duplicate preserves a valid maximum-length task title',()async{
     final db=KaryaDatabase.test(NativeDatabase.memory());addTearDown(db.close);
     await db.saveTask(title:'x'*180);final t=(await db.snapshot()).tasks.single;

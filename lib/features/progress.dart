@@ -26,7 +26,7 @@ class _ProgressScreenState extends ConsumerState<ProgressScreen>{
         NeoCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('$tasks tasks completed',style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:8),
           Text('$complete of $scheduled scheduled habit check-ins'),const SizedBox(height:16),
-          if(scheduled>0)LinearProgressIndicator(value:complete/scheduled,semanticsLabel:'Habit completion over the last seven days',semanticsValue:'${(complete/scheduled*100).round()} percent'),
+          if(scheduled>0)LinearProgressIndicator(value:complete/scheduled,semanticsLabel:'Habit completion over the last seven days'),
         ])),
         const SectionHeading('Daily habit check-ins'),
         for(var i=0;i<days.length;i++)ListTile(contentPadding:EdgeInsets.zero,
