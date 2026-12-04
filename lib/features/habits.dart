@@ -173,7 +173,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
                 for (var i = 0; i < palette.length; i++)
                   IconButton(
                     tooltip: ['Yellow','Pink','Green','Purple','Blue'][i],
-                    style: IconButton.styleFrom(backgroundColor: colorFor(i)),
+                    style: IconButton.styleFrom(backgroundColor: colorFor(i), foregroundColor: Colors.black),
                     onPressed: () => setState(() => color = i),
                     icon: Icon(
                       color == i ? Icons.check : Icons.circle,
@@ -192,6 +192,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
                   IconButton(
                     style: IconButton.styleFrom(
                       backgroundColor: icon == i ? colorFor(3) : null,
+                      foregroundColor: icon == i ? Colors.black : null,
                     ),
                     tooltip: ['Book','Code','Science','Art','Mindfulness','Star','Energy','Nature'][i],
                     icon: Icon(iconFor(i)),
@@ -219,6 +220,7 @@ class _HabitEditorState extends ConsumerState<_HabitEditor> {
               },
             ),
             FilledButton(
+              // Saving the routine is independent of Android permission.
               onPressed: saving
                   ? null
                   : () async {

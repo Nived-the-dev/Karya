@@ -46,74 +46,33 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen>
               ),
             ),
             const SizedBox(height: 12),
-            if (notes.isEmpty)
-              const EmptyState(
-                'Your next big idea starts here.',
-                'Tap + to jot something down. Notes save automatically.',
-                icon: Icons.lightbulb_outline,
-              ),
-            ...notes.map(
-              (idea) => NeoCard(
-                onTap: () => showIdeaEditor(context, note: idea),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        if (idea.pinned)
-                          const Icon(Icons.push_pin_rounded, size: 18),
-                        const Spacer(),
-                        IconButton(
-                          tooltip: idea.pinned ? 'Unpin idea' : 'Pin idea',
-                          onPressed: () => ref
-                              .read(appProvider.notifier)
-                              .change(
-                                (db) => db.saveIdea(
-                                  id: idea.id,
-                                  text: idea.text,
-                                  pinned: !idea.pinned,
-                                ),
-                              ),
-                          icon: Icon(
-                            idea.pinned
-                                ? Icons.push_pin
-                                : Icons.push_pin_outlined,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Delete idea',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            if (!await confirmDelete(context, 'idea')) return;
-                            await ref
-                                .read(appProvider.notifier)
-                                .change((db) => db.deleteIdea(idea.id));
-                          },
-                        ),
-                      ],
-                    ),
-                    Text(
-                      idea.text,
-                      maxLines: 6,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      'Tap to edit · ${idea.pinned ? 'Pinned' : 'Autosaved'}',
-                      style: TextStyle(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: .7),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            if (notes.isEmpty) EmptyState(
+              query.isEmpty ? 'Keep your first thought' : 'No matching ideas',
+              query.isEmpty ? 'Tap New idea to write something down.' : 'Try another search.',
+              icon: Icons.lightbulb_outline,
+            ),
+            for (final idea in notes) NeoCard(
+              onTap: () => showIdeaEditor(context,note:idea),
+              child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  if(idea.pinned) const Padding(padding:EdgeInsets.only(bottom:8),child:Text('Pinned')),
+                  Text(idea.text,maxLines:3,overflow:TextOverflow.ellipsis),
+                  const SizedBox(height:8),
+                  Text('Saved on this device',style:TextStyle(fontSize:12,color:Theme.of(context).colorScheme.onSurfaceVariant)),
+                ])),
+                PopupMenuButton<String>(tooltip:'Idea actions',onSelected:(action)async{
+                  try{
+                    if(action=='pin'){
+                      await ref.read(appProvider.notifier).change((db)=>db.saveIdea(id:idea.id,text:idea.text,pinned:!idea.pinned));
+                    }else if(await confirmDelete(context,'idea')){
+                      await ref.read(appProvider.notifier).change((db)=>db.deleteIdea(idea.id));
+                    }
+                  }catch(_){if(context.mounted)toast(context,'Could not update this idea. Try again.');}
+                },itemBuilder:(_)=>[
+                  PopupMenuItem(value:'pin',child:Text(idea.pinned ? 'Unpin' : 'Pin')),
+                  const PopupMenuItem(value:'delete',child:Text('Delete')),
+                ]),
+              ]),
             ),
           ],
         );
@@ -140,7 +99,7 @@ class _IdeaEditor extends ConsumerStatefulWidget {
   ConsumerState<_IdeaEditor> createState() => _IdeaEditorState();
 }
 
-class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
+class _IdeaEditorState extends ConsumerState<_IdeaEditor> with WidgetsBindingObserver {
   late final input = TextEditingController(text: widget.note?.text ?? '');
   late bool pinned = widget.note?.pinned ?? false;
   int? id;
@@ -150,6 +109,7 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     id = widget.note?.id;
     input.addListener(onChanged);
   }
@@ -159,6 +119,24 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
     debounce?.cancel();
     if (mounted) setState(() => status = 'Changes pending');
     debounce = Timer(const Duration(milliseconds: 550), save);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      debounce?.cancel();
+      unawaited(save());
+    }
+  }
+
+  Future<void> discardChanges() async {
+    if (writing || closing) return;
+    if (!await confirmDelete(context, 'unsaved changes')) return;
+    if (!mounted) return;
+    debounce?.cancel();
+    setState(() => canClose = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) Navigator.pop(context);
   }
 
   Future<bool> save() async {
@@ -232,6 +210,7 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     debounce?.cancel();
     input.removeListener(onChanged);
     input.dispose();
@@ -298,6 +277,8 @@ class _IdeaEditorState extends ConsumerState<_IdeaEditor> {
             icon: const Icon(Icons.check),
             label: const Text('Done'),
           ),
+          if (dirty && status == 'Not saved. Tap Done to retry.')
+            TextButton(onPressed: discardChanges, child: const Text('Discard unsaved changes')),
         ],
       ),
     ),

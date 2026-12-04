@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../core/state.dart';
 import '../core/notifications.dart';
 import 'neo.dart';
+import '../main.dart' show selectKaryaTab;
 
 final taskSubjectTarget=ValueNotifier<int?>(null);
 class TasksScreen extends ConsumerStatefulWidget {
@@ -284,6 +285,10 @@ class _TaskEditorState extends ConsumerState<_TaskEditor> {
               ),
             ],
             const SizedBox(height: 10),
+            if (reminder != null) const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text('Delivery requires Allow reminders in Settings. Android delivery time can vary.'),
+            ),
             FilledButton(
               onPressed: busy
                   ? null
@@ -439,7 +444,7 @@ Future<void> showTaskDetails(
                     },
                     secondary: IconButton(
                       tooltip: 'Delete step',
-                      icon: const Icon(Icons.delete_outline),
+                    icon: const Icon(Icons.delete_outline),
                       onPressed: () async {
                         if (!await confirmDelete(ctx, 'step')) return;
                         try {
@@ -471,7 +476,7 @@ Future<void> showTaskDetails(
                   spacing: 8,
                   children: [
                     OutlinedButton.icon(
-                      icon: const Icon(Icons.edit),
+                    icon: const Icon(Icons.edit),
                       label: const Text('Edit'),
                       onPressed: () {
                         Navigator.pop(ctx);
@@ -528,7 +533,7 @@ Future<void> showSubjects(
       child: ListView(
         shrinkWrap: true,
         children: [
-          Text('YOUR SUBJECTS', style: Theme.of(ctx).textTheme.headlineMedium),
+          Text('Subjects', style: Theme.of(ctx).textTheme.headlineMedium),
           const SizedBox(height: 12),
           ...data.subjects.map(
             (s) => ListTile(
@@ -537,10 +542,12 @@ Future<void> showSubjects(
                 child: Icon(iconFor(s.icon), color: Colors.black),
               ),
               title: Text(s.name),
+              onTap: () { taskSubjectTarget.value=s.id; Navigator.pop(ctx); selectKaryaTab(1); },
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
+                    tooltip: 'Edit subject',
                     onPressed: () {
                       Navigator.pop(ctx);
                       showSubjectEditor(context, ref, s);
@@ -548,6 +555,7 @@ Future<void> showSubjects(
                     icon: const Icon(Icons.edit),
                   ),
                   IconButton(
+                    tooltip: 'Delete subject',
                     onPressed: () async {
                       if (!await confirmDelete(ctx, 'subject')) return;
                       await ref
@@ -567,7 +575,7 @@ Future<void> showSubjects(
               showSubjectEditor(context, ref, null);
             },
             icon: const Icon(Icons.add),
-            label: const Text('CREATE SUBJECT'),
+            label: const Text('New subject'),
           ),
         ],
       ),
@@ -601,7 +609,8 @@ Future<void> showSubjectEditor(
                 children: [
                   for (var i = 0; i < palette.length; i++)
                     IconButton(
-                      style: IconButton.styleFrom(backgroundColor: colorFor(i)),
+                      tooltip: ['Yellow','Pink','Green','Purple','Blue'][i],
+                      style: IconButton.styleFrom(backgroundColor: colorFor(i),foregroundColor:Colors.black),
                       onPressed: () => setLocal(() => color = i),
                       icon: Icon(
                         color == i ? Icons.check : Icons.circle,
@@ -617,7 +626,9 @@ Future<void> showSubjectEditor(
                     IconButton(
                       style: IconButton.styleFrom(
                         backgroundColor: icon == i ? colorFor(3) : null,
+                        foregroundColor:icon==i ? Colors.black : null,
                       ),
+                      tooltip: ['Book','Code','Science','Art','Mindfulness','Star','Energy','Nature'][i],
                       icon: Icon(iconFor(i)),
                       onPressed: () => setLocal(() => icon = i),
                     ),
